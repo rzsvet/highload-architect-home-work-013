@@ -1,0 +1,171 @@
+
+# https://github.com/citusdata/docker
+# docker-compose -p citus_coordinator up --scale worker=5
+
+# see citusdata/tools/packaging_automation/templates/docker/latest/docker-compose.tmpl.yml.
+services:
+
+  dialog-service:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:mypassword@master:5432/postgres
+      - SHARD_STRATEGY=tenant_id # tenant_id, composite, message_hash
+    healthcheck:
+      test: ["CMD", "curl", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    depends_on: 
+      master:
+        condition: service_healthy
+      manager:
+        condition: service_healthy
+    command: python main.py server
+
+  # dialog-service-demo:
+  #   build: .
+  #   environment:
+  #     - DATABASE_URL=postgresql://postgres:mypassword@master:5432/postgres
+  #   depends_on:
+  #     dialog-service:
+  #       condition: service_healthy
+  #   command: python main.py demo
+
+  master:
+    container_name: "${COMPOSE_PROJECT_NAME:-citus}_master"
+    image: "citusdata/citus:13.0.3"
+    ports: ["${COORDINATOR_EXTERNAL_PORT:-5432}:5432"]
+    labels: ["com.citusdata.role=Master"]
+    environment: &AUTH
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-mypassword}"
+      PGUSER: "${POSTGRES_USER:-postgres}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:-mypassword}"
+      POSTGRES_HOST_AUTH_METHOD: "${POSTGRES_HOST_AUTH_METHOD:-trust}"
+  worker:
+    image: "citusdata/citus:13.0.3"
+    labels: ["com.citusdata.role=Worker"]
+    depends_on: [manager]
+    environment: *AUTH
+    command: "/wait-for-manager.sh"
+    volumes:
+      - healthcheck-volume:/healthcheck
+  manager:
+    container_name: "${COMPOSE_PROJECT_NAME:-citus}_manager"
+    image: "citusdata/membership-manager:0.3.0"
+    volumes:
+      - "${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock"
+      - healthcheck-volume:/healthcheck
+    depends_on: [master]
+    environment: *AUTH
+volumes:
+  healthcheck-volume:
+
+
+# # Define the shared healthcheck configuration (YAML anchor)
+# x-pg-healthcheck: &pg-healthcheck
+#   test: ["CMD-SHELL", "pg_isready -U postgres"]
+#   interval: 10s
+#   retries: 5
+#   start_period: 10s
+
+
+# services:
+#   citus-coordinator:
+#     image: citusdata/citus:latest
+#     container_name: citus_coordinator
+#     ports:
+#       - "5432:5432"
+#     environment:
+#       POSTGRES_USER: postgres
+#       POSTGRES_PASSWORD: mypassword
+#       POSTGRES_DB: citus
+#       CITUS_ROLE: "Coordinator"
+#       CITUS_WORKER_COUNT: 3
+#     networks:
+#       - citus_network
+#     healthcheck:
+#       test: ["CMD-SHELL", "pg_isready -U postgres"]
+#       interval: 10s
+#       retries: 5
+#       start_period: 10s
+
+#   citus-worker-1:
+#     image: citusdata/citus:latest
+#     container_name: citus_worker_1
+#     environment:
+#       POSTGRES_USER: postgres
+#       POSTGRES_PASSWORD: mypassword
+#       POSTGRES_DB: citus
+#       CITUS_ROLE: "Worker"
+#     networks:
+#       - citus_network
+#     healthcheck: *pg-healthcheck # Reuses the healthcheck definition
+
+#   citus-worker-2:
+#     image: citusdata/citus:latest
+#     container_name: citus_worker_2
+#     environment:
+#       POSTGRES_USER: postgres
+#       POSTGRES_PASSWORD: mypassword
+#       POSTGRES_DB: citus
+#       CITUS_ROLE: "Worker"
+#     networks:
+#       - citus_network
+#     healthcheck: *pg-healthcheck
+
+#   citus-worker-3:
+#     image: citusdata/citus:latest
+#     container_name: citus_worker_3
+#     environment:
+#       POSTGRES_USER: postgres
+#       POSTGRES_PASSWORD: mypassword
+#       POSTGRES_DB: citus
+#       CITUS_ROLE: "Worker"
+#     networks:
+#       - citus_network
+#     healthcheck: *pg-healthcheck
+
+# networks:
+#   citus_network:
+#     driver: bridge
+
+
+# This file is auto generated from it's template,
+# see citusdata/tools/packaging_automation/templates/docker/latest/docker-compose.tmpl.yml.
+# version: "3"
+
+# services:
+#   master:
+#     container_name: "${COMPOSE_PROJECT_NAME:-citus}_master"
+#     image: "citusdata/citus:13.0.3"
+#     ports: ["${COORDINATOR_EXTERNAL_PORT:-5432}:5432"]
+#     labels: ["com.citusdata.role=Master"]
+#     environment: &AUTH
+#       POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+#       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+#       PGUSER: "${POSTGRES_USER:-postgres}"
+#       PGPASSWORD: "${POSTGRES_PASSWORD}"
+#       POSTGRES_HOST_AUTH_METHOD: "${POSTGRES_HOST_AUTH_METHOD:-trust}"
+#   worker:
+#     image: "citusdata/citus:13.0.3"
+#     labels: ["com.citusdata.role=Worker"]
+#     depends_on: [manager]
+#     environment: *AUTH
+#     command: "/wait-for-manager.sh"
+#     volumes:
+#       - healthcheck-volume:/healthcheck
+#   manager:
+#     container_name: "${COMPOSE_PROJECT_NAME:-citus}_manager"
+#     image: "citusdata/membership-manager:0.3.0"
+#     volumes:
+#       - "${DOCKER_SOCK:-/var/run/docker.sock}:/var/run/docker.sock"
+#       - healthcheck-volume:/healthcheck
+#     depends_on: [master]
+#     environment: *AUTH
+# volumes:
+#   healthcheck-volume:
